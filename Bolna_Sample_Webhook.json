@@ -1,0 +1,13 @@
+{
+  "status": "completed",
+  "user_number": "+919000000001",
+  "execution_id": "mock-call-001",
+  "conversation_duration": 25,
+  "total_cost": 0.03,
+  "transcript": "Agent: Can you confirm? Customer: Yes.",
+  "summary": "Customer confirmed appointment.",
+  "extracted_data": {
+    "appointment_confirmed": true,
+    "appointment_status": "Confirmed"
+  }
+}

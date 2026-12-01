@@ -1,0 +1,150 @@
+{
+  "name": "Bolna AI Appointment Reminder",
+  "nodes": [
+    {
+      "id": "1f5e62d1-ca62-448f-8bfb-52bb499a257f",
+      "name": "Bolna Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "bolna-appointment",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "a7f28335-a0ed-43cf-b394-dd6abe619d89"
+    },
+    {
+      "id": "514aed4c-f20a-49a4-b969-8c94bc781349",
+      "name": "Normalize Call Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const b = $json.body ?? $json;\nconst d = b.data ?? b;\nconst e = d.extracted_data ?? d.extractions ?? {};\nconst phone = String(d.user_number ?? d.recipient_phone_number ?? d.phone_number ?? '').replace(/[^+0-9]/g,'');\nif (!/^\\+[1-9]\\d{7,14}$/.test(phone)) throw new Error('Missing or invalid E.164 customer phone');\nconst callStatus = String(d.status ?? d.call_status ?? '').toLowerCase();\nif (!['completed','call_completed'].includes(callStatus)) return [];\nconst decision = String(e.appointment_status ?? '').trim().toLowerCase();\nconst confirmed = (e.appointment_confirmed === true || e.appointment_confirmed === 'true') && decision !== 'cancelled' && decision !== 'follow-up';\nreturn [{json:{phone, confirmed, appointment_status:confirmed?'Confirmed':decision==='cancelled'?'Cancelled':'Follow-Up',call_status:callStatus, transcript:typeof d.transcript==='string'?d.transcript:JSON.stringify(d.transcript??''), summary:String(d.summary??d.call_summary??e.call_summary??''), duration:Number(d.conversation_duration??d.duration??0)||0, cost:Number(d.total_cost??0)||0, call_id:String(d.execution_id??d.id??'')}}];"
+      }
+    },
+    {
+      "id": "6121086e-3a0b-4b05-9964-bfacbfd54fa1",
+      "name": "Appointment Confirmed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "560f648b-972c-4774-8124-171a94b04a27",
+              "leftValue": "={{ $json.confirmed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0c2a8514-cdec-4a60-a9dc-a76be6673285",
+      "name": "Update Confirmed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        740,
+        -120
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE appointments SET appointment_status = $2, call_status = $3, call_summary = $4, transcript = $5, call_duration = $6, total_call_cost = $7, call_id = $8, updated_at = NOW() WHERE phone_number = $1 RETURNING id, phone_number, appointment_status, updated_at;",
+        "options": {
+          "queryReplacement": "={{ [$json.phone, $json.appointment_status, $json.call_status, $json.summary, $json.transcript, $json.duration, $json.cost, $json.call_id] }}"
+        }
+      }
+    },
+    {
+      "id": "0b750225-7f5c-4c35-bb3c-7aac76b97eb3",
+      "name": "Update Cancelled or Follow-Up",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        740,
+        120
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE appointments SET appointment_status = $2, call_status = $3, call_summary = $4, transcript = $5, call_duration = $6, total_call_cost = $7, call_id = $8, updated_at = NOW() WHERE phone_number = $1 RETURNING id, phone_number, appointment_status, updated_at;",
+        "options": {
+          "queryReplacement": "={{ [$json.phone, $json.appointment_status, $json.call_status, $json.summary, $json.transcript, $json.duration, $json.cost, $json.call_id] }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Bolna Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Call Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Call Data": {
+      "main": [
+        [
+          {
+            "node": "Appointment Confirmed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Appointment Confirmed": {
+      "main": [
+        [
+          {
+            "node": "Update Confirmed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Cancelled or Follow-Up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
